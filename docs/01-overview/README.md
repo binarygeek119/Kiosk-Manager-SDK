@@ -9,21 +9,22 @@ events, and static files.
 ```text
 Authenticated browser request
         |
-        | GET /plugins/example-plugin/proxy/info
+        | GET /plugins/example-plugin/proxy/api/info
         v
 Kiosk Manager reads api.routes and checks the method
         |
-        | GET http://127.0.0.1:<port>/info
+        | GET http://127.0.0.1:<port>/api/info
         | Header: kiosk-token: <per-process-token>
         v
-Plugin sdk.Server.Handle("info", "GET", handler)
+Plugin sdk.Server.Handle("api/info", "GET", handler)
         |
         v
 JSON envelope: {"ok":true,"result":...}
 ```
 
-The host does not forward an `/api/` prefix. The operation name in the
-manifest, browser URL, and plugin process route must agree.
+The host does not add or remove a prefix. The operation name in the manifest,
+browser URL, and plugin process route must agree exactly. Using an `api/`
+prefix is a convention, not a special host behavior.
 
 ## Host routes
 
@@ -37,8 +38,16 @@ manifest, browser URL, and plugin process route must agree.
 | `/plugins/<name>/proxy/events` | Bridges the plugin WebSocket event channel. |
 | `/plugins/<name>/proxy/settings` | Reads or writes host-managed settings. |
 | `/plugins/<name>/proxy/static/<key>/<path>` | Serves a mapped static file. |
+| `/plugins/app-action` | Starts, stops, or restarts a generated app unit. |
 
 All browser routes are behind Kiosk Manager authentication.
+
+## Display apps
+
+Plugins can also declare `apps`. Kiosk Manager creates a systemd unit for each
+app, runs it as the desktop user, passes screen/display environment variables,
+and restarts it when the screen layout changes. See the
+[display apps guide](../13-display-apps/README.md).
 
 ## Package and data layout
 

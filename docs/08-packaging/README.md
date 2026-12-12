@@ -13,8 +13,9 @@ example-plugin-v1.0.0.tar.gz
     ├── sdk/                    # if the SDK is vendored
     ├── ui/
     │   └── index.html
-    └── public/
-        └── assets/
+    ├── public/
+    │   └── assets/
+    └── display-app             # optional apps[].path executable
 ```
 
 ## Build and archive
@@ -82,6 +83,7 @@ Pin dependencies in the plugin's `go.mod`. Official examples use Go 1.23.
 - [ ] every `api.routes[].op` has a matching `Server.Handle` call.
 - [ ] `cmds.entry` points to a packaged executable, if customized.
 - [ ] static directories are declared in `files`.
+- [ ] every `apps[].path` file is included and executable.
 - [ ] settings are declared in `settings`.
 - [ ] the plugin handles the injected token.
 - [ ] no secrets are present in the archive.

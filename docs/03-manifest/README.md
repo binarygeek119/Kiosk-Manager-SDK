@@ -20,16 +20,16 @@ Kiosk Manager v2 decodes the package's root `manifest.json` into
     "sidebar": true
   },
   "api": {
-    "base": "/plugins/example-plugin/proxy",
+    "base": "/api",
     "routes": [
       {
-        "op": "info",
+        "op": "api/info",
         "method": "GET",
         "desc": "Return plugin information",
         "result": {"type": "object"}
       },
       {
-        "op": "message",
+        "op": "api/message",
         "method": "POST",
         "desc": "Accept a message",
         "args": {"type": "object"},
@@ -67,7 +67,16 @@ Kiosk Manager v2 decodes the package's root `manifest.json` into
   },
   "files": {
     "assets": "public/assets"
-  }
+  },
+  "apps": [
+    {
+      "name": "display-app",
+      "screen": 1,
+      "path": "display-app",
+      "env": {"MODE": "kiosk"},
+      "wantedby": "graphical.target"
+    }
+  ]
 }
 ```
 
@@ -83,7 +92,7 @@ Kiosk Manager v2 decodes the package's root `manifest.json` into
 | `ui.page` | If `ui` exists | File served at `/plugins/<name>`. |
 | `ui.icon` | No | UI metadata; use a mapped static URL for browser assets. |
 | `ui.sidebar` | No | Whether the plugin may be shown in the sidebar. |
-| `api.base` | No | API metadata; the host resolves requests from each route's `op`. |
+| `api.base` | No | API metadata; the host uses each route's exact `op` path. |
 | `api.routes` | No | Declares operation names, methods, descriptions, and schemas. |
 | `events` | No | Documents event names and payloads emitted over `/events`. |
 | `settings` | No | Declares host-managed settings fields and validation. |
@@ -91,6 +100,7 @@ Kiosk Manager v2 decodes the package's root `manifest.json` into
 | `req_km` | No | Minimum Kiosk Manager version requirement. |
 | `cmds.entry` | No | Executable/script name; defaults to `plugin-binary`. |
 | `files` | No | Maps static URL keys to package directories. |
+| `apps` | No | Declares display applications that become systemd services. |
 
 ## Validation rules
 
@@ -104,6 +114,7 @@ The current host rejects manifests with:
 - undeclared capabilities;
 - a UI object without `ui.page`;
 - invalid setting types or missing options for `select` and `multiselect`; or
+- invalid display app names, paths, or screen values; or
 - a `req_km` newer than the host version.
 
 Supported setting types are `string`, `int`, `float`, `bool`, `select`, and
@@ -112,11 +123,43 @@ The host's default capabilities are `sys.exec`, `sys.file`, `docker`, and
 `net.out`; `KIOSK_ALLOWED_CAPS` can replace that allowlist with a comma-separated
 set.
 
+## Display app schema
+
+Each app has this shape:
+
+```json
+{
+  "name": "display-app",
+  "screen": 1,
+  "path": "display-app",
+  "env": {"MODE": "kiosk"},
+  "wantedby": "graphical.target"
+}
+```
+
+`name` and `path` are required. `path` must be relative to the installed
+plugin directory and must not escape it. `screen` must not be negative. The
+optional `unit` field is accepted by the typed SDK for compatibility, but the
+host derives the unit name from the plugin name, app name, and screen.
+
+The host-generated unit is similar to:
+
+```text
+example-plugin-display-app-screen1.service
+```
+
+See [Display apps and systemd units](../13-display-apps/README.md).
+
 ## v1 fields to remove
 
 The v2 typed manifest does not use `runtime`, `entry`, `ui.entry`,
 `ui.title`, `ui.route`, `api.basePath`, `permissions`, or `database.file`.
 See the [migration guide](../12-migration-v1-to-v2/README.md).
+
+The canonical executable field is `cmds.entry` because that is the JSON tag on
+`sdk.Manifest.Commands`. Top-level `entry` and `commands.entry` are not decoded
+by the current SDK; a binary named exactly like the plugin still works through
+the host fallback.
 
 ## Manifest helpers
 

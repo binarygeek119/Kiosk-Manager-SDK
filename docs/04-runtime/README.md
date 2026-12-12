@@ -47,7 +47,7 @@ if value := os.Getenv("KM_PLUGIN_PORT"); value != "" {
 
 token := os.Getenv("KIOSK_PLUGIN_TOKEN")
 server := sdk.Handshake(manifest, port, token)
-server.Handle("info", http.MethodGet, func(_ *http.Request, _ any) (any, error) {
+server.Handle("api/info", http.MethodGet, func(_ *http.Request, _ any) (any, error) {
     return map[string]any{"status": "running"}, nil
 })
 
@@ -101,6 +101,27 @@ useful for direct process access or a custom server composition.
 The host uses `cmds.entry` when present. Otherwise it looks for
 `plugin-binary`, then a binary named exactly like the plugin. If direct
 execution fails, the current host makes a best-effort `node <entry>` fallback.
+
+`cmds.entry` is the current JSON field because `sdk.Manifest.Commands` has the
+`json:"cmds,omitempty"` tag. Top-level `entry` and `commands.entry` are not
+decoded by the current SDK. A binary named after the plugin remains a supported
+fallback.
+
+## Display app lifecycle
+
+For every manifest `apps` entry, Kiosk Manager:
+
+1. verifies the relative executable path;
+2. generates a unit named `<plugin>-<app>-screen<screen>.service`;
+3. runs it as the detected desktop user;
+4. sets `SCREEN`, `ROTATION`, `DISPLAY`, `DB_META`, `DB_STAGE`, and declared
+   `env` values;
+5. enables and restarts it through systemd; and
+6. removes the unit during plugin uninstall.
+
+`wantedby` defaults to `graphical.target`. App units use `Restart=always` and
+`RestartSec=3`. The plugin process and its display app processes are separate;
+the app path is relative to the installed plugin directory.
 
 ## Lifecycle
 

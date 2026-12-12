@@ -17,9 +17,10 @@ Before publishing, test:
 5. static files under `/proxy/static/...`;
 6. settings read and write;
 7. event WebSocket connection;
-8. Kiosk Manager restart;
-9. update with existing data; and
-10. uninstall and reinstall.
+8. every declared display app and generated systemd unit;
+9. Kiosk Manager restart;
+10. update with existing data; and
+11. uninstall and reinstall.
 
 ## Common failures
 
@@ -42,9 +43,10 @@ adds the response token automatically.
 
 ### Unknown operation
 
-Declare the operation in `manifest.api.routes` and register the same operation
-with `server.Handle`. The browser URL is `/plugins/<name>/proxy/<op>`—there is
-no `/api/` segment.
+Declare the exact operation in `manifest.api.routes` and register the same
+operation with `server.Handle`. The browser URL is
+`/plugins/<name>/proxy/<op>`. If the operation is `api/info`, the URL includes
+`/proxy/api/info`.
 
 ### Method not allowed
 
@@ -66,3 +68,13 @@ Declare `settings` with valid `key`, `label`, and `type` values. Use
 
 Add a valid semver `version`, numeric `port`, `api.routes`, and v2 startup code.
 See the [migration guide](../12-migration-v1-to-v2/README.md).
+
+### A display app does not start
+
+Check that:
+
+- `apps[].path` is relative and present in the archive;
+- the file is executable by the desktop user;
+- `apps[].screen` is valid;
+- the generated unit name is used for `systemctl`; and
+- the unit log shows the expected `DISPLAY`, `SCREEN`, and `ROTATION` values.

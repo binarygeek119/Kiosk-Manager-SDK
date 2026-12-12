@@ -28,7 +28,7 @@ API requests use the operation name directly and return the v2 envelope:
 <script>
   async function loadInfo() {
     const response = await fetch(
-      "/plugins/example-plugin/proxy/info",
+      "/plugins/example-plugin/proxy/api/info",
       { credentials: "same-origin" }
     );
     const payload = await response.json();
@@ -43,7 +43,8 @@ API requests use the operation name directly and return the v2 envelope:
 <pre id="result">Loading…</pre>
 ```
 
-Do not use the old `/api/plugins/...` or `/proxy/api/...` paths.
+Do not use the old `/api/plugins/...` path. `/proxy/api/...` is valid when the
+manifest declares operations such as `api/info`.
 
 ## Static files
 

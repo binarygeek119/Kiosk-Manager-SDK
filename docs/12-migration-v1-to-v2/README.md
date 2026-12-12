@@ -8,7 +8,7 @@ contract.
 | v1 | v2 |
 | --- | --- |
 | `runtime: "process"` | Remove it; a valid `port` identifies the process plugin. |
-| top-level `entry` | Use `cmds.entry`; default executable is `plugin-binary`. |
+| top-level `entry` or `commands.entry` | Use `cmds.entry`; default executable is `plugin-binary`. |
 | `ui.entry` | Use `ui.page`. |
 | `ui.title`, `ui.route` | Remove; use the HTML document title and the host-derived route. |
 | `api.basePath` | Use `api.routes` with unique `op` and `method` values. |
@@ -16,6 +16,7 @@ contract.
 | `database.file` | Use `sdk.Open()` for settings or a config-directory database. |
 | optional arbitrary version | Use semver and a valid `port`. |
 | no route declaration | Declare every operation in `api.routes`. |
+| no display app declaration | Add `apps` entries for packaged screen applications. |
 
 Example v2 route declaration:
 
@@ -24,7 +25,7 @@ Example v2 route declaration:
   "port": 9891,
   "api": {
     "routes": [
-      {"op": "info", "method": "GET", "desc": "Return status"}
+      {"op": "api/info", "method": "GET", "desc": "Return status"}
     ]
   },
   "cmds": {"entry": "plugin-binary"}
@@ -42,7 +43,7 @@ server := sdk.Handshake(
     manifest.Port,
     os.Getenv("KIOSK_PLUGIN_TOKEN"),
 )
-server.Handle("info", http.MethodGet,
+server.Handle("api/info", http.MethodGet,
     func(_ *http.Request, _ any) (any, error) {
         return map[string]any{"status": "running"}, nil
     },
@@ -50,19 +51,16 @@ server.Handle("info", http.MethodGet,
 select {}
 ```
 
-The host route changes from:
+The host route is the exact operation path. If the route is declared as
+`api/info`, it is:
 
 ```text
 /plugins/<name>/proxy/api/info
 ```
 
-to:
-
-```text
-/plugins/<name>/proxy/info
-```
-
-Remove any proxy-prefix normalization code from the plugin.
+If the route is declared as `info`, use `/plugins/<name>/proxy/info` instead.
+Remove any old proxy-prefix normalization code from the plugin; `Handshake`
+and `Server.Handle` already use the exact operation path.
 
 ## Response changes
 
@@ -83,7 +81,8 @@ Update UIs to read `payload.result` and handle `payload.error.msg` on failure.
 - WebSocket events through `Emit`;
 - mapped static files through `manifest.files`;
 - minimum host version through `req_km`; and
-- capability declarations through `caps`.
+- capability declarations through `caps`; and
+- display apps through `apps` and generated systemd units.
 
 ## Migration checklist
 
@@ -96,4 +95,5 @@ Update UIs to read `payload.result` and handle `payload.error.msg` on failure.
 - [ ] Update UI URLs to `/plugins/<name>/proxy/<op>`.
 - [ ] Update UI response handling for the v2 envelope.
 - [ ] Move persistent data to the config directory.
+- [ ] Add and test `apps` entries if the plugin ships display applications.
 - [ ] Test handshake, settings, events, static files, updates, and uninstall.

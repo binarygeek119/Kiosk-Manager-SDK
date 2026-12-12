@@ -52,7 +52,7 @@ require (
   "api": {
     "routes": [
       {
-        "op": "info",
+        "op": "api/info",
         "method": "GET",
         "desc": "Return plugin information",
         "result": {"type": "object"}
@@ -109,7 +109,7 @@ func main() {
         port,
         os.Getenv("KIOSK_PLUGIN_TOKEN"),
     )
-    server.Handle("info", http.MethodGet,
+    server.Handle("api/info", http.MethodGet,
         func(_ *http.Request, _ any) (any, error) {
             return map[string]any{
                 "name":   manifest.Name,
@@ -147,5 +147,5 @@ curl -H 'kiosk-token: dev-token' \
 Through Kiosk Manager, call:
 
 ```text
-/plugins/hello-plugin/proxy/info
+/plugins/hello-plugin/proxy/api/info
 ```

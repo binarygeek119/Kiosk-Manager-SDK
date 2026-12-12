@@ -19,7 +19,7 @@ mapping, host-managed settings, and an event channel.
   "api": {
     "routes": [
       {
-        "op": "info",
+        "op": "api/info",
         "method": "GET",
         "desc": "Return current status",
         "result": {"type": "object"}
@@ -68,7 +68,7 @@ mapping, host-managed settings, and an event channel.
       const details = document.querySelector("#details");
       try {
         const response = await fetch(
-          "/plugins/status-panel/proxy/info",
+          "/plugins/status-panel/proxy/api/info",
           { credentials: "same-origin" }
         );
         const payload = await response.json();

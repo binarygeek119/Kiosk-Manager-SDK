@@ -35,5 +35,7 @@ archive as trusted.
 - Keep credentials in the config directory with restrictive permissions.
 - Never return secrets to the UI.
 - Escape external data before rendering it.
+- Treat `apps` as desktop-user systemd services with access to the display and
+  declared environment values.
 - Use HTTPS for release URLs.
 - Make migrations and updates recoverable.

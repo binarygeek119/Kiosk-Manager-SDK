@@ -10,5 +10,6 @@ compiled plugin to this documentation repository.
 | [02 — UI and API](02-ui-api/README.md) | Host UI, v2 envelopes, static files, and events |
 | [03 — SQLite](03-sqlite/README.md) | SDK settings and persistent domain data |
 | [04 — Repository](04-repository/README.md) | v2 release archive and repository catalog |
+| [05 — Display app](05-display-app/README.md) | Manifest apps and systemd display services |
 
 All snippets target the current Kiosk Manager Plugin SDK v2 contract.

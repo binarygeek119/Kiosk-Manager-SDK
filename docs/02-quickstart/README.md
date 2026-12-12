@@ -38,7 +38,7 @@ binary name is `plugin-binary`; it can also be set with `cmds.entry`.
   "api": {
     "routes": [
       {
-        "op": "info",
+        "op": "api/info",
         "method": "GET",
         "desc": "Return plugin information",
         "result": {"type": "object"}
@@ -51,8 +51,9 @@ binary name is `plugin-binary`; it can also be set with `cmds.entry`.
 }
 ```
 
-Unlike the v1 contract, this manifest does not use `runtime`, `entry`,
-`ui.entry`, `ui.route`, or an `/api/` base path.
+Unlike the v1 contract, this manifest does not use `runtime`, `ui.route`, or
+`api.basePath`. The operation path is whatever is declared in `api.routes`; in
+this example it is `api/info`.
 
 ## 3. Implement the server
 
@@ -88,13 +89,13 @@ curl -H 'kiosk-token: dev-token' \
   http://127.0.0.1:9891/__meta
 
 curl -H 'kiosk-token: dev-token' \
-  http://127.0.0.1:9891/info
+  http://127.0.0.1:9891/api/info
 ```
 
 The host URL is:
 
 ```text
-http://<kiosk-manager-host>:8780/plugins/hello-plugin/proxy/info
+http://<kiosk-manager-host>:8780/plugins/hello-plugin/proxy/api/info
 ```
 
 ## 5. Package the plugin

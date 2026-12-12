@@ -1,12 +1,13 @@
 # HTTP API and routes
 
 v2 API operations are declared in `manifest.api.routes` and registered with
-`Server.Handle`. There is no `/api/` prefix.
+`Server.Handle`. The host uses the exact operation path; it does not add or
+remove a prefix. The current official examples use `api/...` operations.
 
 ## Register an operation
 
 ```go
-server.Handle("info", http.MethodGet,
+server.Handle("api/info", http.MethodGet,
     func(r *http.Request, body any) (any, error) {
         return map[string]any{
             "query":  r.URL.Query(),
@@ -16,14 +17,14 @@ server.Handle("info", http.MethodGet,
 )
 ```
 
-The operation is available inside the plugin process at `GET /info` and through
+The operation is available inside the plugin process at `GET /api/info` and through
 Kiosk Manager at:
 
 ```text
-GET /plugins/example-plugin/proxy/info
+GET /plugins/example-plugin/proxy/api/info
 ```
 
-The host checks that `info` is declared and that the request method matches the
+The host checks that `api/info` is declared and that the request method matches the
 manifest before forwarding it.
 
 ## Authentication
@@ -45,7 +46,7 @@ For `GET`, the handler receives a nil body. For non-GET operations, the SDK
 decodes the JSON request body into `any`:
 
 ```go
-server.Handle("message", http.MethodPost,
+server.Handle("api/message", http.MethodPost,
     func(r *http.Request, body any) (any, error) {
         return map[string]any{
             "received": body,

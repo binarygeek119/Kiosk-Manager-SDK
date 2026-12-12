@@ -21,7 +21,7 @@ The v2 SDK includes `sdk.Open()` for plugin settings. It uses the injected
   ],
   "api": {
     "routes": [
-      {"op": "history", "method": "GET", "desc": "List recent events"}
+      {"op": "api/history", "method": "GET", "desc": "List recent events"}
     ]
   }
 }
