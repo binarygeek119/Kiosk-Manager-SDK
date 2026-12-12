@@ -1,93 +1,111 @@
 # Quick start
 
-This is the shortest path to a process plugin that can be installed by
-Kiosk Manager.
+This creates a small v2 process plugin with one declared `GET` operation.
 
 ## 1. Create the package tree
 
 ```text
 hello-plugin/
+├── go.mod
+├── main.go
 ├── manifest.json
-├── hello-plugin          # executable produced by go build
+├── plugin-binary          # executable produced by go build
+├── sdk/
+│   ├── db.go
+│   ├── handshake.go
+│   ├── http.go
+│   └── plugin.go
 └── ui/
     └── index.html
 ```
 
-The archive must contain `manifest.json` at its root, not inside an extra
-parent directory.
+The current host expects `manifest.json` at the archive root. The recommended
+binary name is `plugin-binary`; it can also be set with `cmds.entry`.
 
-## 2. Add a manifest
-
-Start with this minimum process-plugin manifest:
+## 2. Add a v2 manifest
 
 ```json
 {
   "name": "hello-plugin",
   "version": "0.1.0",
-  "description": "A small Kiosk Manager example.",
   "author": "Example Author",
-  "runtime": "process",
+  "description": "A small Kiosk Manager v2 example.",
   "port": 9891,
-  "entry": "hello-plugin",
   "ui": {
-    "title": "Hello Plugin",
-    "entry": "ui/index.html"
+    "page": "ui/index.html",
+    "sidebar": true
+  },
+  "api": {
+    "routes": [
+      {
+        "op": "info",
+        "method": "GET",
+        "desc": "Return plugin information",
+        "result": {"type": "object"}
+      }
+    ]
+  },
+  "cmds": {
+    "entry": "plugin-binary"
   }
 }
 ```
 
-`runtime: process` is required for the current host to start the plugin. See
-the [manifest reference](../03-manifest/README.md) for all fields.
+Unlike the v1 contract, this manifest does not use `runtime`, `entry`,
+`ui.entry`, `ui.route`, or an `/api/` base path.
 
-## 3. Implement the SDK interface
+## 3. Implement the server
 
-Copy or vendor the current `sdk/plugin.go` source from Kiosk Manager into the
-plugin source tree, then implement `sdk.Plugin`. The
+Copy the four current SDK files into `sdk/` and use
+`Handshake(manifest, port, token)` plus `Server.Handle`. The complete
 [minimal sample](../../samples/01-minimal-process/README.md) includes a
-complete bootstrap pattern.
+working program.
 
-The current host does not publish the SDK as a separate Go module. Pin the
-Kiosk Manager commit from which the SDK source was copied and update it when
-the host contract changes.
+The process should:
+
+1. read `manifest.json` from `KIOSK_PLUGIN_ROOT`;
+2. read `KIOSK_PLUGIN_TOKEN`;
+3. start `sdk.Handshake` on the manifest port; and
+4. register every operation declared in `api.routes`.
 
 ## 4. Build and test locally
 
 ```bash
-go build -o hello-plugin .
+go build -o plugin-binary .
 mkdir -p /tmp/hello-plugin-config
-PORT=9891 \
+KIOSK_PLUGIN_ROOT="$PWD" \
+KIOSK_PLUGIN_NAME=hello-plugin \
+KIOSK_PLUGIN_TOKEN=dev-token \
 KIOSK_PLUGIN_CONFIG=/tmp/hello-plugin-config \
-./hello-plugin
+KM_PLUGIN_PORT=9891 \
+./plugin-binary
 ```
 
 In another terminal:
 
 ```bash
-curl http://127.0.0.1:9891/api/info
+curl -H 'kiosk-token: dev-token' \
+  http://127.0.0.1:9891/__meta
+
+curl -H 'kiosk-token: dev-token' \
+  http://127.0.0.1:9891/info
 ```
 
-When testing through an installed Kiosk Manager, the browser URL is:
+The host URL is:
 
 ```text
-http://<kiosk-manager-host>:8780/plugins/hello-plugin/proxy/api/info
-```
-
-The UI page is:
-
-```text
-http://<kiosk-manager-host>:8780/plugins/hello-plugin
+http://<kiosk-manager-host>:8780/plugins/hello-plugin/proxy/info
 ```
 
 ## 5. Package the plugin
 
 ```bash
 mkdir -p package
-cp manifest.json hello-plugin package/
-cp -R ui package/
+cp manifest.json plugin-binary package/
+cp -R ui sdk package/
 tar -czf hello-plugin-v0.1.0.tar.gz -C package .
 tar -tzf hello-plugin-v0.1.0.tar.gz
 ```
 
-The archive can be uploaded to a release and referenced by a repository
-manifest. See [packaging](../08-packaging/README.md) and
-[publishing](../09-publishing/README.md).
+See [packaging](../08-packaging/README.md) and
+[publishing](../09-publishing/README.md) before releasing it.

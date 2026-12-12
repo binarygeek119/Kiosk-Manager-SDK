@@ -1,69 +1,122 @@
-# Plugin UI
+# Plugin UI, settings, and static files
 
-The current host serves one manifest-selected UI entry file at:
+## UI page
+
+The host serves the file in `manifest.ui.page` at:
 
 ```text
 /plugins/<plugin-name>
 ```
 
-For a manifest containing:
+`/plugins/<plugin-name>/ui` is an alias. Unlike v1, the field is `page`, not
+`entry`.
 
 ```json
 {
-  "name": "example-plugin",
   "ui": {
-    "entry": "ui/index.html"
+    "page": "ui/index.html",
+    "sidebar": true
   }
 }
 ```
 
-Kiosk Manager serves `ui/index.html` from the installed plugin directory.
-If `ui.entry` is omitted, the host uses `ui/index.html`.
+## Calling the API
 
-## Calling the plugin API from the UI
-
-Use the host proxy path so the request remains behind Kiosk Manager's
-authentication:
+API requests use the operation name directly and return the v2 envelope:
 
 ```html
 <script>
   async function loadInfo() {
     const response = await fetch(
-      "/plugins/example-plugin/proxy/api/info",
+      "/plugins/example-plugin/proxy/info",
       { credentials: "same-origin" }
     );
-
-    if (!response.ok) {
-      throw new Error(await response.text());
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error?.msg || "Plugin request failed");
     }
-
     document.querySelector("#result").textContent =
-      JSON.stringify(await response.json(), null, 2);
+      JSON.stringify(payload.result, null, 2);
   }
 </script>
 <button onclick="loadInfo()">Refresh</button>
 <pre id="result">Loading…</pre>
 ```
 
-## Static asset limitation
+Do not use the old `/api/plugins/...` or `/proxy/api/...` paths.
 
-The current host serves the selected entry file with `http.ServeFile`; it does
-not register a general static-file handler for every file under `ui/`. For a
-portable plugin UI:
+## Static files
 
-1. inline small CSS and JavaScript in `index.html`;
-2. serve extra assets through a custom plugin process handler; or
-3. package a self-contained HTML document.
+Declare package directories with `manifest.files`:
 
-Do not assume `/plugins/<name>/app.js` is automatically available just because
-`ui/app.js` is in the archive.
+```json
+{
+  "files": {
+    "assets": "public/assets"
+  }
+}
+```
 
-## UI design guidance
+If the archive contains `public/assets/app.js`, the browser URL is:
 
-- Keep the page self-contained and responsive.
-- Show API failures instead of silently displaying stale data.
-- Never place secrets in HTML or browser JavaScript.
-- Use unique IDs and prefixes if the page is later embedded in a host shell.
-- Treat values returned by plugin APIs as untrusted display data.
+```text
+/plugins/example-plugin/proxy/static/assets/app.js
+```
 
-See the [UI and API sample](../../samples/02-ui-api/README.md).
+The host normalizes the mapped path and rejects traversal outside the declared
+directory. This is the v2 replacement for assuming every `ui/` asset is
+directly available.
+
+## Host-managed settings
+
+Declare settings in the manifest:
+
+```json
+{
+  "settings": [
+    {
+      "key": "refresh_seconds",
+      "type": "int",
+      "label": "Refresh seconds",
+      "default": 60,
+      "required": true
+    }
+  ]
+}
+```
+
+Kiosk Manager renders the settings page at:
+
+```text
+/plugins/example-plugin/settings
+```
+
+The settings API is:
+
+```text
+GET  /plugins/example-plugin/proxy/settings
+POST /plugins/example-plugin/proxy/settings
+```
+
+The page uses form encoding by default; JSON is also supported for POST.
+
+## WebSocket events
+
+The browser can subscribe to:
+
+```javascript
+const events = new WebSocket(
+  `${location.origin.replace("http", "ws")}` +
+  "/plugins/example-plugin/proxy/events"
+);
+
+events.onmessage = ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.type === "event") {
+    console.log(message.name, message.payload);
+  }
+};
+```
+
+The host bridges this connection to the plugin's `/events` endpoint and adds
+the plugin token on the server side.

@@ -1,82 +1,68 @@
 # Persistent storage
 
-Plugin updates replace the code directory. Persistent data belongs in the
-directory supplied by `KIOSK_PLUGIN_CONFIG` or `PLUGIN_CONFIG_DIR`.
+Plugin code is replaced during updates. Store settings and data under the
+config directory supplied by Kiosk Manager.
 
-## Choosing a data path
+## SDK settings helper
+
+The v2 SDK provides a small SQLite settings helper:
 
 ```go
-configDir := sdk.ConfigDirectory()
-if err := os.MkdirAll(configDir, 0750); err != nil {
-    return err
+settings := sdk.Open()
+
+if value, ok := settings.Get("refresh_seconds"); ok {
+    log.Println("refresh interval:", value)
 }
 
-dbPath := filepath.Join(configDir, "example-plugin.db")
-```
-
-The current Kiosk Manager host uses one shared config root under the plugin
-root. Always use a plugin-specific filename and table prefix. Do not assume
-that the directory itself is private to one plugin.
-
-## SQLite example
-
-The following pattern uses `database/sql` and a SQLite driver such as
-`modernc.org/sqlite`:
-
-```go
-import (
-    "database/sql"
-    "path/filepath"
-
-    _ "modernc.org/sqlite"
-)
-
-func openDatabase(ctx sdk.Context) (*sql.DB, error) {
-    dir := ctx.DataDirectory
-    if dir == "" {
-        dir = ctx.ConfigDirectory
-    }
-    if dir == "" {
-        dir = sdk.ConfigDirectory()
-    }
-
-    return sql.Open("sqlite", filepath.Join(dir, "example-plugin.db"))
+if err := settings.Set("last_status", "ready"); err != nil {
+    log.Println("save setting:", err)
 }
 ```
 
-Create tables during `OnLoad`:
+`Open()` creates or opens:
 
-```go
-_, err := db.Exec(`
-    CREATE TABLE IF NOT EXISTS example_plugin_state (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        value TEXT NOT NULL
-    )
-`)
+```text
+<KIOSK_PLUGIN_CONFIG>/<KIOSK_PLUGIN_NAME>.db
 ```
 
-Use migrations that can be run repeatedly. Check and handle errors from every
-schema change before serving requests.
+It creates a `settings (key, value)` table. If `KIOSK_PLUGIN_NAME` is absent,
+the fallback name is `plugin`.
 
-## Files and assets
+Kiosk Manager's host settings page uses the same plugin-specific database and
+settings table. Use the manifest `settings` list for values that should be
+editable by the administrator.
+
+## Plugin-owned domain data
+
+For application-specific tables, use a separate, uniquely named database so
+the host settings schema remains stable:
+
+```go
+root := sdk.ConfigDirectory()
+path := filepath.Join(root, "example-plugin-data.db")
+db, err := sql.Open("sqlite", path)
+```
+
+Use unique table names, repeatable migrations, and short transactions. The
+current host may terminate a plugin process abruptly.
+
+## Environment and paths
 
 | Data | Location |
 | --- | --- |
-| Executables and packaged assets | `KIOSK_PLUGIN_ROOT` |
-| SQLite databases, settings, caches | `KIOSK_PLUGIN_CONFIG` |
-| Relative process paths | The host's current working directory is the config directory |
+| Packaged executable and assets | `KIOSK_PLUGIN_ROOT` |
+| Settings and persistent data | `KIOSK_PLUGIN_CONFIG` or `KIOSK_PLUGIN_DATA` |
+| Relative process paths | Host config directory, not package root |
+| Settings database | `<config>/<plugin-name>.db` |
 
-The host also sets `HOME` and the XDG directories to the persistent config
-directory. Libraries that honor those variables may create files there.
+The current host's config root is shared across plugins, so use the SDK helper
+or a plugin-specific filename. Do not write persistent files beside the
+executable.
 
 ## Data safety
 
-- Use restrictive permissions such as `0750` for directories and `0600` for
-  secrets.
-- Do not store API keys in the UI package or source repository.
-- Close database handles on normal shutdown.
-- Expect abrupt termination when the host stops a process.
-- Keep filenames stable across plugin updates.
-- Avoid sharing one database with another plugin.
-
-See the [SQLite sample](../../samples/03-sqlite/README.md).
+- Use restrictive permissions for secrets and private data.
+- Never put credentials in the UI package.
+- Make migrations safe to run more than once.
+- Expect abrupt process termination; do not rely on `OnUnload`.
+- Keep database filenames stable across releases.

@@ -3,48 +3,52 @@
 Documentation and copy/paste samples for developers building plugins for
 [Kiosk Manager](https://github.com/binarygeek119/Kiosk-Manager).
 
-This repository is intentionally documentation-only. It contains SDK
-information and examples in Markdown; it does not contain a plugin runtime,
-compiled binaries, or a second implementation of Kiosk Manager.
+This repository is documentation-only. It contains SDK information, contract
+references, migration notes, and samples in Markdown. It does not contain a
+plugin runtime, compiled binaries, or a second implementation of Kiosk Manager.
 
-> **Contract status:** the documentation follows the current `main` branch of
-> Kiosk Manager. The host SDK source currently lives at
-> [`kiosk-manager-go/sdk/plugin.go`](https://github.com/binarygeek119/Kiosk-Manager/blob/main/kiosk-manager-go/sdk/plugin.go)
-> rather than in a published Go module.
+> **Contract status:** this documentation follows Kiosk Manager `main` at
+> commit `714d65759a9f15483c9efd18dbde9f08410e718f` (Plugin SDK v2).
+
+The v2 SDK source currently lives in
+[`kiosk-manager-go/sdk/`](https://github.com/binarygeek119/Kiosk-Manager/tree/main/kiosk-manager-go/sdk)
+and is not published as a standalone Go module.
 
 ## Start here
 
 - [Documentation index](docs/README.md)
 - [Quick start](docs/02-quickstart/README.md)
 - [Manifest reference](docs/03-manifest/README.md)
-- [Runtime and lifecycle](docs/04-runtime/README.md)
-- [HTTP API reference](docs/05-http-api/README.md)
-- [Packaging and installation](docs/08-packaging/README.md)
+- [Runtime and handshake](docs/04-runtime/README.md)
+- [HTTP API and routes](docs/05-http-api/README.md)
+- [Plugin UI, settings, and static files](docs/06-ui/README.md)
+- [v1 to v2 migration](docs/12-migration-v1-to-v2/README.md)
 
 ## Samples
 
-- [Minimal process plugin](samples/01-minimal-process/README.md)
-- [UI and API plugin](samples/02-ui-api/README.md)
-- [SQLite persistence](samples/03-sqlite/README.md)
+- [Minimal v2 process plugin](samples/01-minimal-process/README.md)
+- [UI and declared API route](samples/02-ui-api/README.md)
+- [SDK settings and SQLite](samples/03-sqlite/README.md)
 - [Plugin repository and releases](samples/04-repository/README.md)
 
-## What a Kiosk Manager plugin is
+## What a v2 plugin is
 
-A plugin is an installable `tar.gz` package with a root `manifest.json`. For a
-process plugin, Kiosk Manager starts the declared entry point on a local port,
-serves the plugin UI, and proxies plugin API requests through the authenticated
-Kiosk Manager web application.
+A plugin is an installable `tar.gz` package with a root `manifest.json` and an
+executable entry point. Kiosk Manager validates the typed manifest, starts the
+plugin with a per-process token, verifies `/__meta`, and proxies only the API
+operations declared in `manifest.api.routes`.
 
 ```text
 browser
-  ├─ /plugins/<name>                  -> UI entry file from the package
-  └─ /plugins/<name>/proxy/api/<op>   -> plugin process /api/<op>
-                                        127.0.0.1:<port>
+  ├─ /plugins/<name>                    -> manifest.ui.page
+  ├─ /plugins/<name>/manifest          -> authenticated manifest JSON
+  ├─ /plugins/<name>/proxy/<operation> -> plugin process /<operation>
+  ├─ /plugins/<name>/proxy/events      -> WebSocket event bridge
+  └─ /plugins/<name>/proxy/static/...   -> manifest.files mapping
 ```
 
-## Repository map
+API responses use the v2 envelope:
 
-| Path | Purpose |
-| --- | --- |
-| `docs/` | Organized SDK and host-contract documentation |
-| `samples/` | Complete sample designs and source snippets, all in README files |
+```json
+{"ok": true, "result": {"example": "value"}}
+```

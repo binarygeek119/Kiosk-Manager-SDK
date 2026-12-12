@@ -1,76 +1,68 @@
 # Compatibility and troubleshooting
 
-## Compatibility target
+## Current target
 
-The current host and official examples use Go 1.23. The SDK source itself uses
-the standard library, but a plugin may require additional dependencies. Build
-for the Linux architecture used by the target Kiosk Manager machine.
-
-There is currently no separately versioned SDK module. Record these values in a
-plugin README or release notes:
-
-- Kiosk Manager commit tested;
-- plugin version;
-- target OS and architecture;
-- required environment variables; and
-- database migration version.
+The current Kiosk Manager host validates plugins as version `1.5.8` and the
+official v2 example uses Go 1.23. Record the host commit, plugin version,
+architecture, and SDK source commit in every plugin release.
 
 ## Test matrix
 
 Before publishing, test:
 
 1. fresh install;
-2. Kiosk Manager restart with the plugin enabled;
-3. UI load at `/plugins/<name>`;
-4. API request at `/plugins/<name>/proxy/api/<operation>`;
-5. stop, start, and restart;
-6. update while data already exists; and
-7. uninstall and reinstall.
+2. `/__meta` handshake;
+3. every declared API route and method;
+4. UI load at `/plugins/<name>`;
+5. static files under `/proxy/static/...`;
+6. settings read and write;
+7. event WebSocket connection;
+8. Kiosk Manager restart;
+9. update with existing data; and
+10. uninstall and reinstall.
 
 ## Common failures
 
-### The plugin is installed but not running
+### Handshake timed out
 
 Check that:
 
-- `manifest.json` has `"runtime": "process"`;
-- `entry` exists at the package root;
-- the entry has execute permission when it is a binary;
-- the process is listening on the manifest port; and
-- the port is not already in use.
+- the process uses the manifest from `KIOSK_PLUGIN_ROOT`;
+- `KIOSK_PLUGIN_TOKEN` is passed to `sdk.Handshake`;
+- `KM_PLUGIN_PORT` is used when present;
+- the server is listening on the manifest port; and
+- the `/__meta` response contains the same name and version as the installed
+  manifest.
 
-### The UI is blank or missing
+### Invalid plugin token
 
-Check that:
+Every process request must include the exact case-insensitive HTTP header name
+`kiosk-token` and the token value from `KIOSK_PLUGIN_TOKEN`. `Server.Handle`
+adds the response token automatically.
 
-- `ui.entry` points to a file inside the archive;
-- the entry path is relative and uses `/` separators;
-- the archive has the expected root layout; and
-- extra CSS/JavaScript is inline or served by a custom process route.
+### Unknown operation
 
-### The UI gets a 404 from the API
+Declare the operation in `manifest.api.routes` and register the same operation
+with `server.Handle`. The browser URL is `/plugins/<name>/proxy/<op>`—there is
+no `/api/` segment.
 
-Use:
+### Method not allowed
 
-```text
-/plugins/<name>/proxy/api/<operation>
-```
+Use the same method in the manifest and `Server.Handle`. If omitted, the SDK
+and manifest validation default the route to `POST`.
 
-Do not use the legacy-looking `/api/plugins/<name>/...` path. When using the
-SDK helper, normalize the proxy prefix before calling `ServeHTTP`.
+### Static file not found
 
-### Data disappears after an update
+Declare a mapping such as `"assets": "public/assets"` in `files`, then request
+`/plugins/<name>/proxy/static/assets/<file>`. The host only serves mapped
+directories.
 
-The code directory is replaceable. Move databases, settings, and caches to
-`KIOSK_PLUGIN_CONFIG` and use `KIOSK_PLUGIN_ROOT` only for packaged assets.
+### Settings are missing
 
-### The plugin works locally but not in Kiosk Manager
+Declare `settings` with valid `key`, `label`, and `type` values. Use
+`KIOSK_PLUGIN_NAME` so `sdk.Open()` opens the same database as Kiosk Manager.
 
-Verify the host-provided `PORT`, bind to `127.0.0.1`, and remember that the
-working directory is the persistent config directory, not the package root.
+### A v1 plugin will not install
 
-### The process has no graceful cleanup
-
-The current host terminates child processes directly. Do not rely on
-`OnUnload` being called by the host; make writes atomic and design recovery for
-abrupt termination.
+Add a valid semver `version`, numeric `port`, `api.routes`, and v2 startup code.
+See the [migration guide](../12-migration-v1-to-v2/README.md).

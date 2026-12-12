@@ -1,95 +1,75 @@
 # Overview and architecture
 
-Kiosk Manager plugins are self-contained packages installed below the Kiosk
-Manager plugin directory. A plugin can provide:
-
-- a static UI entry file;
-- a local HTTP process with API operations; and
-- plugin-owned persistent files such as a SQLite database.
+Kiosk Manager v2 plugins are trusted, separate processes with a typed manifest,
+an authenticated local HTTP server, and optional host-integrated settings,
+events, and static files.
 
 ## Request flow
 
 ```text
 Authenticated browser request
         |
-        | GET /plugins/example-plugin
+        | GET /plugins/example-plugin/proxy/info
         v
-Kiosk Manager serves manifest.ui.entry
-
-Authenticated browser request
+Kiosk Manager reads api.routes and checks the method
         |
-        | GET /plugins/example-plugin/proxy/api/info
+        | GET http://127.0.0.1:<port>/info
+        | Header: kiosk-token: <per-process-token>
         v
-Kiosk Manager reverse proxy
+Plugin sdk.Server.Handle("info", "GET", handler)
         |
-        | http://127.0.0.1:<port>/plugins/example-plugin/proxy/api/info
         v
-Plugin normalizes the proxy prefix
-        |
-        | /api/info
-        v
-sdk.ServeHTTP -> Plugin.API("info", Request{Operation: "info"})
+JSON envelope: {"ok":true,"result":...}
 ```
 
-The host's UI route and the plugin's process route are separate. The host
-serves the UI entry file directly from the installed package; the plugin
-process handles API requests.
+The host does not forward an `/api/` prefix. The operation name in the
+manifest, browser URL, and plugin process route must agree.
 
-## Host-side package layout
+## Host routes
+
+| Browser route | Purpose |
+| --- | --- |
+| `/plugins/<name>` | Serves the file declared by `ui.page`. |
+| `/plugins/<name>/ui` | Alias for the plugin UI page. |
+| `/plugins/<name>/manifest` | Returns the installed typed manifest. |
+| `/plugins/<name>/settings` | Renders host-managed settings when declared. |
+| `/plugins/<name>/proxy/<operation>` | Proxies a declared API operation. |
+| `/plugins/<name>/proxy/events` | Bridges the plugin WebSocket event channel. |
+| `/plugins/<name>/proxy/settings` | Reads or writes host-managed settings. |
+| `/plugins/<name>/proxy/static/<key>/<path>` | Serves a mapped static file. |
+
+All browser routes are behind Kiosk Manager authentication.
+
+## Package and data layout
 
 ```text
 /var/lib/kiosk-manager/plugins/
-├── <plugin-name>/                 # replaceable plugin code and assets
+├── <plugin-name>/                 # replaceable code and packaged assets
 │   ├── manifest.json
-│   ├── <entry>
+│   ├── plugin-binary
 │   └── ui/index.html
-└── config/                        # persistent plugin configuration root
+└── config/                        # shared persistent plugin config root
+    └── <plugin-name>.db
 ```
 
-The exact root can be changed with `KIOSK_PLUGIN_DIR`. The current host uses a
-shared `config` directory under the plugin root for persistent plugin data;
-plugins must namespace their own filenames and tables.
+`KIOSK_PLUGIN_DIR` changes the plugin root. The current host uses a shared
+`config` directory, while the SDK's `Open()` helper namespaces its settings
+database with `KIOSK_PLUGIN_NAME`.
 
-## Supported plugin shape
+## SDK files
 
-The current Kiosk Manager SDK is a small Go package containing:
+| File | Provides |
+| --- | --- |
+| `plugin.go` | Typed manifest, lifecycle types, validation, and error envelopes |
+| `handshake.go` | `/__meta` handshake and server startup |
+| `http.go` | Authenticated API handlers, static serving, and WebSocket events |
+| `db.go` | Small SQLite settings helper |
 
-```go
-type Context struct {
-    Name            string
-    Manifest        map[string]any
-    DataDirectory   string
-    ConfigDirectory string
-}
+The SDK is currently vendored into official plugins. Pin the Kiosk Manager
+commit from which these files were copied.
 
-type Request struct {
-    Operation string
-    Params    map[string]any
-}
+## Trust model
 
-type Info struct {
-    Status string `json:"status"`
-}
-
-type Plugin interface {
-    OnLoad(ctx Context) error
-    OnUnload() error
-    API(op string, req Request) (any, error)
-    Info() Info
-}
-```
-
-See the [runtime](../04-runtime/README.md) and [HTTP API](../05-http-api/README.md)
-guides for the behavior behind these types.
-
-## Non-goals of this SDK
-
-The current SDK does not provide:
-
-- a dependency manager or published versioned Go module;
-- automatic authentication inside the plugin process;
-- a database service or migration runner;
-- permission enforcement; or
-- a UI component framework.
-
-Those concerns remain the plugin maker's responsibility.
+Plugins run with Kiosk Manager's operating-system privileges. The manifest's
+`caps` list is validated against an allowlist, but it is not a process sandbox
+and does not automatically grant APIs. Install only trusted plugin archives.

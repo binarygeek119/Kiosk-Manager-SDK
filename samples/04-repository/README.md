@@ -1,33 +1,38 @@
-# Sample 04: plugin repository and release
+# Sample 04: v2 plugin repository and release
 
-This sample shows the two manifests involved in distribution:
+Distribution uses two manifests:
 
-1. the plugin's own `manifest.json`, included in the archive; and
-2. the repository's `manifest.json`, which points Kiosk Manager to a release.
+1. the v2 plugin `manifest.json`, included in the archive; and
+2. the repository catalog `manifest.json`, which points Kiosk Manager to a
+   release asset.
 
 ## Plugin archive
 
 ```text
-status-panel-v1.0.0.tar.gz
+status-panel-v2.0.0.tar.gz
 ├── manifest.json
-├── status-panel
+├── plugin-binary
+├── sdk/
+│   ├── db.go
+│   ├── handshake.go
+│   ├── http.go
+│   └── plugin.go
 └── ui/
     └── index.html
 ```
 
-Build and package it from the package root:
+Build and package from the plugin project:
 
 ```bash
-go build -o status-panel .
+go build -o plugin-binary .
 rm -rf package
-mkdir -p package/ui
-cp manifest.json status-panel package/
-cp ui/index.html package/ui/
-tar -czf status-panel-v1.0.0.tar.gz -C package .
+mkdir -p package
+cp manifest.json plugin-binary package/
+cp -R sdk ui package/
+tar -czf status-panel-v2.0.0.tar.gz -C package .
 ```
 
-Upload the archive to a GitHub release named `status-panel-v1.0.0` as
-`plugin.tar.gz`.
+Upload the archive to a GitHub release as `plugin.tar.gz`.
 
 ## Repository `manifest.json`
 
@@ -38,23 +43,22 @@ Upload the archive to a GitHub release named `status-panel-v1.0.0` as
   "plugins": [
     {
       "name": "status-panel",
-      "version": "1.0.0",
-      "description": "A small status panel.",
+      "version": "2.0.0",
+      "description": "A Kiosk Manager v2 status panel.",
       "author": "Example Author",
-      "downloadUrl": "https://github.com/example/status-panel/releases/download/status-panel-v1.0.0/plugin.tar.gz",
+      "downloadUrl": "https://github.com/example/status-panel/releases/download/status-panel-v2.0.0/plugin.tar.gz",
       "repositoryUrl": "https://github.com/example/status-panel"
     }
   ]
 }
 ```
 
-Add the raw manifest URL in Kiosk Manager's Plugin Store. For a GitHub
-repository, the conventional URL is:
+Add the raw catalog URL to Kiosk Manager's Plugin Store:
 
 ```text
 https://raw.githubusercontent.com/example/status-panel/main/manifest.json
 ```
 
-When publishing a new version, update the plugin version, release archive, and
-repository manifest together. Test the upgrade with an existing persistent
-database before announcing the release.
+When releasing a new version, update the plugin manifest, archive, and
+repository catalog together. Test handshake, declared routes, settings,
+events, static files, update, and reinstall behavior.

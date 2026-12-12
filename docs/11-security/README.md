@@ -1,33 +1,39 @@
 # Security
 
-Kiosk Manager currently runs as root on the kiosk host, and plugin processes
-inherit that operating-system privilege. A plugin package is executable code,
-not a sandboxed extension.
+Plugin packages are trusted executable code. Kiosk Manager runs as root on the
+target host, and child plugins inherit that operating-system privilege.
 
-## Rules for plugin makers
+## Token boundary
 
-- Install only packages you trust.
-- Bind the plugin server to `127.0.0.1`.
-- Do not expose an unauthenticated public listener.
-- Validate all API input and cap request sizes.
-- Avoid shell commands; when unavoidable, use fixed arguments and strict
-  allow-lists.
-- Keep credentials in the persistent config directory with restrictive file
-  permissions.
-- Never return secrets to the browser UI.
-- Escape or safely render values returned by external services.
-- Treat downloads, media metadata, and network responses as untrusted.
-- Declare `permissions` honestly, while remembering that the current host does
-  not enforce them.
+Kiosk Manager generates a random per-process token and passes it through
+`KIOSK_PLUGIN_TOKEN`. The SDK checks it for `/__meta`, API operations, and
+events. Do not log or expose the token to the browser.
 
-## Authentication boundary
+The browser is authenticated by Kiosk Manager before reaching host proxy
+routes. The plugin should still validate its token because local callers may
+reach the plugin port directly.
 
-The Kiosk Manager web application authenticates the host routes before proxying
-them. The plugin process itself should still listen only on localhost because
-the current host does not provide a plugin-level authentication API.
+## Current listener behavior
 
-## Updates
+The current `sdk.Handshake` implementation listens on `:<port>`, which binds
+all interfaces. The host talks to `127.0.0.1`, but the plugin port may also be
+reachable from the network. Until the SDK changes its bind address, protect
+plugin ports with the host firewall or use a pinned local SDK modification that
+binds to `127.0.0.1`.
 
-Plugin updates replace executable code and can run migration logic. Verify
-release archives and use HTTPS release URLs. Keep database migrations
-backward-compatible and make destructive changes explicit.
+## Capabilities are not a sandbox
+
+`caps` is validated against the host allowlist (`sys.exec`, `sys.file`,
+`docker`, and `net.out` by default). The current SDK does not expose a generic
+capability API or sandbox the process. Treat every capability and plugin
+archive as trusted.
+
+## Plugin rules
+
+- Validate all request bodies and query parameters.
+- Avoid shell commands; use fixed arguments and allowlists if required.
+- Keep credentials in the config directory with restrictive permissions.
+- Never return secrets to the UI.
+- Escape external data before rendering it.
+- Use HTTPS for release URLs.
+- Make migrations and updates recoverable.

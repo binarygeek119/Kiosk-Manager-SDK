@@ -1,88 +1,118 @@
-# HTTP API reference
+# HTTP API and routes
 
-The SDK's `ServeHTTP` helper exposes a deliberately small operation API.
+v2 API operations are declared in `manifest.api.routes` and registered with
+`Server.Handle`. There is no `/api/` prefix.
 
-## Local process endpoints
-
-When a plugin listens on port `9891`:
-
-```text
-GET http://127.0.0.1:9891/api/info
-```
-
-is dispatched as:
+## Register an operation
 
 ```go
-plugin.API("info", sdk.Request{Operation: "info"})
+server.Handle("info", http.MethodGet,
+    func(r *http.Request, body any) (any, error) {
+        return map[string]any{
+            "query":  r.URL.Query(),
+            "status": "running",
+        }, nil
+    },
+)
 ```
 
-The returned value is encoded as JSON.
-
-## Kiosk Manager proxy endpoints
-
-The browser must use the authenticated host route:
+The operation is available inside the plugin process at `GET /info` and through
+Kiosk Manager at:
 
 ```text
-GET /plugins/<plugin-name>/proxy/api/<operation>
+GET /plugins/example-plugin/proxy/info
 ```
 
-For example:
+The host checks that `info` is declared and that the request method matches the
+manifest before forwarding it.
 
-```text
-GET /plugins/example-plugin/proxy/api/info
+## Authentication
+
+Kiosk Manager creates a random token for each process. Every host-to-plugin
+request includes:
+
+```http
+kiosk-token: <KIOSK_PLUGIN_TOKEN>
 ```
 
-The Kiosk Manager reverse proxy forwards the request to the plugin's local
-port. A process using `sdk.ServeHTTP` should normalize the host prefix before
-passing the request to the SDK handler:
+`Server.Handle`, `/__meta`, and `/events` reject requests with a missing or
+incorrect token. Successful API responses include the token response header so
+the host can verify the plugin.
+
+## Request bodies and responses
+
+For `GET`, the handler receives a nil body. For non-GET operations, the SDK
+decodes the JSON request body into `any`:
 
 ```go
-func normalizeProxy(next http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        if i := strings.Index(r.URL.Path, "/api/"); i >= 0 {
-            forwarded := r.Clone(r.Context())
-            forwarded.URL.Path = r.URL.Path[i:]
-            next.ServeHTTP(w, forwarded)
-            return
-        }
-        next.ServeHTTP(w, r)
-    })
+server.Handle("message", http.MethodPost,
+    func(r *http.Request, body any) (any, error) {
+        return map[string]any{
+            "received": body,
+        }, nil
+    },
+)
+```
+
+Query parameters, headers, and the method are available through `*http.Request`.
+
+Successful responses are wrapped as:
+
+```json
+{
+  "ok": true,
+  "result": {"status": "running"}
 }
 ```
 
-The [minimal sample](../../samples/01-minimal-process/README.md) includes this
-wrapper in a complete program.
+Handler errors use:
 
-## `ServeHTTP` routes
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "plugin_error",
+    "msg": "explanation"
+  }
+}
+```
 
-| Plugin-process path | Behavior |
+`detail` is optional and is included when a handler supplies one.
+
+## Reserved host proxy paths
+
+| Path | Behavior |
 | --- | --- |
-| `/api/<operation>` | Calls `Plugin.API` with the operation name. |
-| `/ui` | Returns the SDK's small placeholder HTML response. |
-| Anything else | Returns the normal `net/http` 404 response. |
+| `/plugins/<name>/proxy/<op>` | Declared API operation. |
+| `/plugins/<name>/proxy/events` | WebSocket event bridge. |
+| `/plugins/<name>/proxy/settings` | Host-managed settings API. |
+| `/plugins/<name>/proxy/static/<key>/<path>` | Static file from `manifest.files`. |
 
-The plugin UI normally comes from `manifest.json` and the host route; the
-`/ui` SDK route is not a replacement for the host-served `ui.entry` file.
+Do not declare API operations named `events`, `settings`, or `static/...`.
 
-## Request limitations
+## WebSocket events
 
-The current helper creates `Request{Operation: op}` and does not parse:
+Connect the browser to `/plugins/<name>/proxy/events`. The SDK's `Emit` method
+sends:
 
-- query parameters;
-- JSON request bodies;
-- form values; or
-- request headers into `Request.Params`.
+```json
+{
+  "type": "event",
+  "name": "info.updated",
+  "payload": {"status": "ready"}
+}
+```
 
-`Request.Params` is available for a custom adapter, but `ServeHTTP` leaves it
-empty. If an operation needs structured input, write a custom `http.Handler`
-that decodes the request and calls your plugin code directly, or extend the
-SDK in a pinned copy.
+The SDK also accepts `call` messages and invokes `Server.OnCall`:
 
-## Errors and methods
+```json
+{
+  "type": "call",
+  "id": "request-1",
+  "op": "refresh",
+  "payload": {}
+}
+```
 
-- A plugin error is returned as plain text with HTTP status `500`.
-- Successful responses use `Content-Type: application/json`.
-- The current helper does not restrict HTTP methods. Apply method validation in
-  a custom handler when an operation mutates data.
-- The old `/api/plugins/<name>/...` path shown in early plugin documentation is
-  not the current Kiosk Manager route. Use `/plugins/<name>/proxy/...`.
+The response has `type: "res"`, the same `id`, and either `payload` or an
+`error` string.

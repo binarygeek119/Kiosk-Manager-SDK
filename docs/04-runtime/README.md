@@ -1,109 +1,119 @@
-# Runtime and lifecycle
+# Runtime and handshake
 
-Kiosk Manager starts enabled process plugins as child processes. The plugin
-must start its HTTP server on the port in `manifest.json` (or the `PORT`
-environment variable).
+Kiosk Manager starts each enabled plugin as a separate process and verifies it
+before marking it running.
 
-## SDK source
+## SDK types
 
-The current SDK source is the standalone file
-[`kiosk-manager-go/sdk/plugin.go`](https://github.com/binarygeek119/Kiosk-Manager/blob/main/kiosk-manager-go/sdk/plugin.go).
-It uses only the Go standard library. The official example currently vendors a
-copy under its own `sdk/` directory.
-
-## Required interface
-
-```go
-type Plugin interface {
-    OnLoad(ctx Context) error
-    OnUnload() error
-    API(op string, req Request) (any, error)
-    Info() Info
-}
-```
-
-Recommended responsibilities:
-
-| Method | Responsibility |
-| --- | --- |
-| `OnLoad` | Validate configuration, create directories, open resources, and run migrations. |
-| `OnUnload` | Close resources when your own runner invokes it. Do not rely on the current host invoking it during stop. |
-| `API` | Dispatch an operation name and return JSON-compatible data or an error. |
-| `Info` | Return a small status object for an operation exposed by the plugin. |
-
-## Context
+The v2 SDK includes a typed manifest and a server API. The older `Plugin`
+interface remains in `plugin.go`, but v2 plugins normally use `Server.Handle`
+with `Handshake` directly.
 
 ```go
 type Context struct {
     Name            string
-    Manifest        map[string]any
+    Manifest        *Manifest
     DataDirectory   string
     ConfigDirectory string
 }
-```
 
-The process manager provides environment variables, not a serialized `Context`.
-Your bootstrap code should construct the context:
+type Handler func(r *http.Request, body any) (any, error)
 
-```go
-configDir := sdk.ConfigDirectory()
-ctx := sdk.Context{
-    Name:            "example-plugin",
-    DataDirectory:   configDir,
-    ConfigDirectory: configDir,
+type Server struct {
+    Manifest *Manifest
+    Token    string
+    Mux      *http.ServeMux
+    OnCall   func(op string, payload any) (any, error)
 }
 ```
 
-Populate `Manifest` yourself if your plugin needs manifest values.
+## Startup pattern
+
+```go
+manifest := &sdk.Manifest{}
+root := os.Getenv("KIOSK_PLUGIN_ROOT")
+data, err := os.ReadFile(filepath.Join(root, "manifest.json"))
+if err != nil {
+    log.Fatal(err)
+}
+if err := json.Unmarshal(data, manifest); err != nil {
+    log.Fatal(err)
+}
+
+port := manifest.Port
+if value := os.Getenv("KM_PLUGIN_PORT"); value != "" {
+    port, _ = strconv.Atoi(value)
+}
+
+token := os.Getenv("KIOSK_PLUGIN_TOKEN")
+server := sdk.Handshake(manifest, port, token)
+server.Handle("info", http.MethodGet, func(_ *http.Request, _ any) (any, error) {
+    return map[string]any{"status": "running"}, nil
+})
+
+select {}
+```
+
+`Handshake` creates a `Server`, registers `/__meta` and `/events`, and starts
+the HTTP listener. The host polls `/__meta` for up to ten seconds and requires:
+
+- a successful response;
+- a matching `manifest.name`;
+- a matching `manifest.version`; and
+- the expected `kiosk-token` response header.
+
+## Server API
+
+| API | Purpose |
+| --- | --- |
+| `sdk.NewServer(manifest, token)` | Creates a server without starting a listener. |
+| `sdk.Handshake(manifest, port, token)` | Creates a server and starts its listener. |
+| `server.Handle(op, method, handler)` | Registers an authenticated JSON operation. |
+| `server.ServeHTTP(w, r)` | Serves the server's mux from a custom HTTP setup. |
+| `server.ServeStatic(prefix, dir)` | Adds a process-local static-file route. |
+| `server.Emit(name, payload)` | Sends an event to the connected WebSocket client. |
+| `server.OnCall` | Handles WebSocket `call` messages from a client. |
+
+For normal Kiosk Manager browser access, declare `manifest.files`; the host's
+`/proxy/static/...` route serves those mappings directly. `ServeStatic` is
+useful for direct process access or a custom server composition.
 
 ## Environment variables
 
 | Variable | Meaning |
 | --- | --- |
-| `PORT` | Port selected from the manifest, defaulting to `9890`. |
-| `KIOSK_PLUGIN_CONFIG` | Persistent configuration/data directory. |
-| `PLUGIN_CONFIG_DIR` | Compatibility alias for the persistent directory. |
+| `KM_PLUGIN_PORT` | Host-selected port; preferred over `PORT`. |
+| `PORT` | Compatibility port variable. |
+| `KIOSK_PLUGIN_TOKEN` | Per-process token required by plugin HTTP requests. |
+| `KM_BASE_URL` | Kiosk Manager base URL, currently `http://127.0.0.1:8780`. |
+| `KIOSK_PLUGIN_NAME` | Installed plugin name; also selects the SDK settings DB. |
 | `KIOSK_PLUGIN_ROOT` | Installed plugin code and asset directory. |
-| `HOME` | Set to the persistent directory. |
-| `XDG_CONFIG_HOME` | Set to the persistent directory. |
-| `XDG_DATA_HOME` | Set to the persistent directory. |
-| `XDG_CACHE_HOME` | Set to `<persistent directory>/cache`. |
+| `KIOSK_PLUGIN_CONFIG` | Persistent shared config directory. |
+| `PLUGIN_CONFIG_DIR` | Compatibility alias for the config directory. |
+| `KIOSK_PLUGIN_DATA` | Host-provided persistent data path; currently the same value as the config directory. |
+| `HOME` | Set to the config directory. |
+| `XDG_CONFIG_HOME` | Set to the config directory. |
+| `XDG_DATA_HOME` | Set to the config directory. |
+| `XDG_CACHE_HOME` | Set to `<config>/cache`. |
 
-`sdk.ConfigDirectory()` checks `KIOSK_PLUGIN_CONFIG`, then
-`PLUGIN_CONFIG_DIR`, then falls back to a relative `config` directory.
+## Entry point selection
 
-## Startup pattern
+The host uses `cmds.entry` when present. Otherwise it looks for
+`plugin-binary`, then a binary named exactly like the plugin. If direct
+execution fails, the current host makes a best-effort `node <entry>` fallback.
 
-```go
-func main() {
-    configDir := sdk.ConfigDirectory()
-    ctx := sdk.Context{
-        Name:            "example-plugin",
-        DataDirectory:   configDir,
-        ConfigDirectory: configDir,
-    }
+## Lifecycle
 
-    plugin := &examplePlugin{}
-    if err := plugin.OnLoad(ctx); err != nil {
-        log.Fatal(err)
-    }
+- Enabled plugins start when Kiosk Manager starts.
+- Starting an existing plugin terminates its previous process first.
+- The handshake must complete before the plugin is considered running.
+- Stop, restart, update, and uninstall terminate the process.
+- The host does not call the old `Plugin.OnUnload` method before termination.
+- Plugin code is replaceable; persistent data belongs in the config directory.
 
-    handler := sdk.ServeHTTP(plugin, ctx)
-    log.Fatal(http.ListenAndServe("127.0.0.1:"+port(), handler))
-}
-```
+## SDK source
 
-Bind to `127.0.0.1`, not `0.0.0.0`, unless the plugin intentionally provides a
-separate authenticated network service.
-
-## Stop and update behavior
-
-- Enabled plugins are started when Kiosk Manager starts.
-- Starting an already-running plugin kills the previous process first.
-- Stop and uninstall also terminate the process.
-- The current host does not call `OnUnload` before terminating a process.
-- Plugin code is replaced during an update; persistent data should not be
-  stored beside the executable.
-
-Use signal-aware cleanup for a standalone development runner, but still design
-the plugin to tolerate abrupt termination when managed by the current host.
+The current SDK source is split across
+[`sdk/`](https://github.com/binarygeek119/Kiosk-Manager/tree/main/kiosk-manager-go/sdk).
+It uses `gorilla/websocket` and SQLite in addition to the Go standard library.
+Official plugins vendor these files and pin the host commit.

@@ -1,32 +1,51 @@
-# Sample 02: UI and API plugin
+# Sample 02: UI and declared API route
 
-This sample adds a self-contained host-served UI to the minimal process
-plugin. The page calls the API through Kiosk Manager's authenticated proxy.
+This sample adds a self-contained UI, a declared API operation, a static file
+mapping, host-managed settings, and an event channel.
 
-## Manifest additions
+## `manifest.json`
 
 ```json
 {
   "name": "status-panel",
-  "version": "1.0.0",
-  "description": "A small status panel.",
-  "runtime": "process",
+  "version": "2.0.0",
+  "author": "Example Author",
+  "description": "A Kiosk Manager v2 status panel.",
   "port": 9892,
-  "entry": "status-panel",
   "ui": {
-    "title": "Status Panel",
-    "route": "/plugins/status-panel",
-    "entry": "ui/index.html"
+    "page": "ui/index.html",
+    "sidebar": true
   },
   "api": {
-    "basePath": "/api/plugins/status-panel"
+    "routes": [
+      {
+        "op": "info",
+        "method": "GET",
+        "desc": "Return current status",
+        "result": {"type": "object"}
+      }
+    ]
+  },
+  "events": [
+    {"name": "info.updated", "desc": "Status changed"}
+  ],
+  "settings": [
+    {
+      "key": "refresh_seconds",
+      "type": "int",
+      "label": "Refresh seconds",
+      "default": 60,
+      "required": true
+    }
+  ],
+  "files": {
+    "assets": "public/assets"
+  },
+  "cmds": {
+    "entry": "plugin-binary"
   }
 }
 ```
-
-`ui.route` and `api.basePath` document the intended identity. The current host
-uses `/plugins/status-panel` for the page and
-`/plugins/status-panel/proxy/api/...` for proxied calls.
 
 ## `ui/index.html`
 
@@ -37,11 +56,6 @@ uses `/plugins/status-panel` for the page and
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Status Panel</title>
-  <style>
-    body { font: 16px system-ui, sans-serif; margin: 2rem; }
-    pre { background: #20242b; color: #e8edf2; padding: 1rem; }
-    .error { color: #b42318; }
-  </style>
 </head>
 <body>
   <h1>Status Panel</h1>
@@ -49,25 +63,34 @@ uses `/plugins/status-panel` for the page and
   <pre id="details"></pre>
 
   <script>
-    const state = document.querySelector("#state");
-    const details = document.querySelector("#details");
-
     async function refresh() {
+      const state = document.querySelector("#state");
+      const details = document.querySelector("#details");
       try {
         const response = await fetch(
-          "/plugins/status-panel/proxy/api/info",
+          "/plugins/status-panel/proxy/info",
           { credentials: "same-origin" }
         );
-        if (!response.ok) throw new Error(await response.text());
-        const data = await response.json();
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.error?.msg || "Request failed");
+        }
         state.textContent = "Connected";
-        details.textContent = JSON.stringify(data, null, 2);
+        details.textContent = JSON.stringify(payload.result, null, 2);
       } catch (error) {
         state.textContent = "Request failed";
-        state.className = "error";
         details.textContent = String(error);
       }
     }
+
+    const events = new WebSocket(
+      `${location.origin.replace("http", "ws")}` +
+      "/plugins/status-panel/proxy/events"
+    );
+    events.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === "event") refresh();
+    };
 
     refresh();
   </script>
@@ -75,6 +98,11 @@ uses `/plugins/status-panel` for the page and
 </html>
 ```
 
-Keep the page self-contained because the current host serves only the manifest
-entry file directly. Add an API operation such as `info` in the Go process as
-shown in [sample 01](../01-minimal-process/README.md).
+Additional browser assets are requested through the manifest mapping:
+
+```text
+/plugins/status-panel/proxy/static/assets/app.js
+```
+
+Settings are available at `/plugins/status-panel/settings`, and the host API
+uses `/plugins/status-panel/proxy/settings`.

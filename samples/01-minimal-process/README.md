@@ -1,7 +1,7 @@
-# Sample 01: minimal process plugin
+# Sample 01: minimal v2 process plugin
 
-This sample implements one API operation and can be packaged as a compiled Go
-binary.
+This sample implements one declared `GET` operation with the current SDK
+handshake and token contract.
 
 ## Files
 
@@ -10,15 +10,18 @@ hello-plugin/
 ├── go.mod
 ├── main.go
 ├── manifest.json
+├── plugin-binary
 ├── sdk/
-│   └── plugin.go       # pinned copy of the current Kiosk Manager SDK source
+│   ├── db.go
+│   ├── handshake.go
+│   ├── http.go
+│   └── plugin.go
 └── ui/
     └── index.html
 ```
 
-The current Kiosk Manager repository does not publish `sdk` as a standalone Go
-module. Copy the SDK source into the sample and pin the source commit in your
-project notes.
+The current Kiosk Manager repository does not publish the SDK as a standalone
+Go module. Copy the four SDK files into the plugin and pin the host commit.
 
 ## `go.mod`
 
@@ -26,6 +29,11 @@ project notes.
 module hello-plugin
 
 go 1.23
+
+require (
+    github.com/gorilla/websocket v1.5.3
+    modernc.org/sqlite v1.34.1
+)
 ```
 
 ## `manifest.json`
@@ -34,14 +42,25 @@ go 1.23
 {
   "name": "hello-plugin",
   "version": "0.1.0",
-  "description": "A minimal Kiosk Manager process plugin.",
   "author": "Example Author",
-  "runtime": "process",
+  "description": "A minimal Kiosk Manager v2 process plugin.",
   "port": 9891,
-  "entry": "hello-plugin",
   "ui": {
-    "title": "Hello Plugin",
-    "entry": "ui/index.html"
+    "page": "ui/index.html",
+    "sidebar": true
+  },
+  "api": {
+    "routes": [
+      {
+        "op": "info",
+        "method": "GET",
+        "desc": "Return plugin information",
+        "result": {"type": "object"}
+      }
+    ]
+  },
+  "cmds": {
+    "entry": "plugin-binary"
   }
 }
 ```
@@ -52,93 +71,81 @@ go 1.23
 package main
 
 import (
-    "errors"
+    "encoding/json"
     "log"
     "net/http"
     "os"
+    "path/filepath"
     "strconv"
-    "strings"
 
     "hello-plugin/sdk"
 )
 
-type helloPlugin struct{}
-
-func (p *helloPlugin) OnLoad(ctx sdk.Context) error {
-    return nil
-}
-
-func (p *helloPlugin) OnUnload() error {
-    return nil
-}
-
-func (p *helloPlugin) Info() sdk.Info {
-    return sdk.Info{Status: "running"}
-}
-
-func (p *helloPlugin) API(op string, req sdk.Request) (any, error) {
-    switch op {
-    case "info":
-        return map[string]any{
-            "name":   "hello-plugin",
-            "status": p.Info().Status,
-        }, nil
-    default:
-        return nil, errors.New("unknown operation: " + op)
+func loadManifest() *sdk.Manifest {
+    root := os.Getenv("KIOSK_PLUGIN_ROOT")
+    if root == "" {
+        root = "."
     }
+    data, err := os.ReadFile(filepath.Join(root, "manifest.json"))
+    if err != nil {
+        log.Fatal(err)
+    }
+    manifest := &sdk.Manifest{}
+    if err := json.Unmarshal(data, manifest); err != nil {
+        log.Fatal(err)
+    }
+    return manifest
 }
 
 func main() {
-    configDir := sdk.ConfigDirectory()
-    ctx := sdk.Context{
-        Name:            "hello-plugin",
-        DataDirectory:   configDir,
-        ConfigDirectory: configDir,
+    manifest := loadManifest()
+    port := manifest.Port
+    if value := os.Getenv("KM_PLUGIN_PORT"); value != "" {
+        port, _ = strconv.Atoi(value)
     }
 
-    plugin := &helloPlugin{}
-    if err := plugin.OnLoad(ctx); err != nil {
-        log.Fatal(err)
-    }
+    server := sdk.Handshake(
+        manifest,
+        port,
+        os.Getenv("KIOSK_PLUGIN_TOKEN"),
+    )
+    server.Handle("info", http.MethodGet,
+        func(_ *http.Request, _ any) (any, error) {
+            return map[string]any{
+                "name":   manifest.Name,
+                "status": "running",
+            }, nil
+        },
+    )
 
-    handler := normalizeProxy(sdk.ServeHTTP(plugin, ctx))
-    address := "127.0.0.1:" + port()
-    log.Printf("hello-plugin listening on %s", address)
-    log.Fatal(http.ListenAndServe(address, handler))
-}
-
-func port() string {
-    if value := os.Getenv("PORT"); value != "" {
-        if _, err := strconv.Atoi(value); err == nil {
-            return value
-        }
-    }
-    return "9891"
-}
-
-func normalizeProxy(next http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        if i := strings.Index(r.URL.Path, "/api/"); i >= 0 {
-            forwarded := r.Clone(r.Context())
-            forwarded.URL.Path = r.URL.Path[i:]
-            next.ServeHTTP(w, forwarded)
-            return
-        }
-        next.ServeHTTP(w, r)
-    })
+    select {}
 }
 ```
 
-## Run it
+## Run it locally
 
 ```bash
-go build -o hello-plugin .
-PORT=9891 KIOSK_PLUGIN_CONFIG=/tmp/hello-plugin-config ./hello-plugin
-curl http://127.0.0.1:9891/api/info
+go build -o plugin-binary .
+KIOSK_PLUGIN_ROOT="$PWD" \
+KIOSK_PLUGIN_NAME=hello-plugin \
+KIOSK_PLUGIN_TOKEN=dev-token \
+KIOSK_PLUGIN_CONFIG=/tmp/hello-plugin-config \
+KM_PLUGIN_PORT=9891 \
+./plugin-binary
+```
+
+Check the handshake and operation:
+
+```bash
+curl -H 'kiosk-token: dev-token' \
+  http://127.0.0.1:9891/__meta
+
+curl -H 'kiosk-token: dev-token' \
+  http://127.0.0.1:9891/info
 ```
 
 Through Kiosk Manager, call:
 
 ```text
-/plugins/hello-plugin/proxy/api/info
+/plugins/hello-plugin/proxy/info
 ```

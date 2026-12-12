@@ -1,15 +1,14 @@
-# Kiosk Manager plugin samples
+# Kiosk Manager v2 plugin samples
 
-These samples are intentionally stored as README files. They show the package
-contents, manifest fields, and source snippets without adding a second runtime
-or a compiled plugin to this documentation repository.
+These samples are intentionally stored as README files. They show package
+contents, v2 manifest fields, and source snippets without adding a runtime or a
+compiled plugin to this documentation repository.
 
 | Sample | Demonstrates |
 | --- | --- |
-| [01 — Minimal process](01-minimal-process/README.md) | Go SDK interface, process startup, and proxy normalization |
-| [02 — UI and API](02-ui-api/README.md) | Host-served HTML calling a plugin API |
-| [03 — SQLite](03-sqlite/README.md) | Persistent data and repeatable migrations |
-| [04 — Repository](04-repository/README.md) | Release archive and repository manifest |
+| [01 — Minimal process](01-minimal-process/README.md) | Typed manifest, handshake, token, and API route |
+| [02 — UI and API](02-ui-api/README.md) | Host UI, v2 envelopes, static files, and events |
+| [03 — SQLite](03-sqlite/README.md) | SDK settings and persistent domain data |
+| [04 — Repository](04-repository/README.md) | v2 release archive and repository catalog |
 
-All snippets target the current Kiosk Manager `main` contract. They are
-starting points, not a substitute for testing on the target kiosk image.
+All snippets target the current Kiosk Manager Plugin SDK v2 contract.

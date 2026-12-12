@@ -1,95 +1,73 @@
-# Sample 03: SQLite persistence
+# Sample 03: SDK settings and SQLite persistence
 
-This sample shows how to persist plugin-owned state across plugin updates.
+The v2 SDK includes `sdk.Open()` for plugin settings. It uses the injected
+`KIOSK_PLUGIN_NAME` to open a stable database in the persistent config root.
 
-## Dependencies
+## Manifest settings
 
-```go
-module history-plugin
-
-go 1.23
-
-require modernc.org/sqlite v1.34.1
-```
-
-The exact driver version is a plugin choice; pin it in `go.mod` and build it
-for the target Linux architecture.
-
-## Open the database in `OnLoad`
-
-```go
-func (p *historyPlugin) OnLoad(ctx sdk.Context) error {
-    dir := ctx.DataDirectory
-    if dir == "" {
-        dir = ctx.ConfigDirectory
+```json
+{
+  "name": "history-plugin",
+  "version": "1.0.0",
+  "port": 9893,
+  "settings": [
+    {
+      "key": "retention_days",
+      "type": "int",
+      "label": "Retention days",
+      "default": 30,
+      "required": true
     }
-    if dir == "" {
-        dir = sdk.ConfigDirectory()
-    }
-    if err := os.MkdirAll(dir, 0750); err != nil {
-        return err
-    }
-
-    path := filepath.Join(dir, "history-plugin.db")
-    db, err := sql.Open("sqlite", path)
-    if err != nil {
-        return err
-    }
-
-    if _, err := db.Exec(`
-        CREATE TABLE IF NOT EXISTS history_plugin_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            message TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-    `); err != nil {
-        db.Close()
-        return err
-    }
-
-    p.db = db
-    return nil
+  ],
+  "api": {
+    "routes": [
+      {"op": "history", "method": "GET", "desc": "List recent events"}
+    ]
+  }
 }
 ```
 
-The plugin should keep the database handle on its plugin value and close it in
-its own normal shutdown path. The current host may terminate the process
-without calling `OnUnload`, so writes should be short and recoverable.
+The host reserves `events`, `settings`, and `static/...` proxy paths. Use a
+different operation name for API routes.
 
-## Store data through an API operation
+## Use the SDK settings store
 
 ```go
-func (p *historyPlugin) API(op string, req sdk.Request) (any, error) {
-    switch op {
-    case "events":
-        rows, err := p.db.Query(
-            `SELECT message, created_at
-             FROM history_plugin_events
-             ORDER BY id DESC LIMIT 20`,
-        )
-        if err != nil {
-            return nil, err
-        }
-        defer rows.Close()
+settings := sdk.Open()
 
-        type event struct {
-            Message   string `json:"message"`
-            CreatedAt string `json:"createdAt"`
-        }
-        result := []event{}
-        for rows.Next() {
-            var item event
-            if err := rows.Scan(&item.Message, &item.CreatedAt); err != nil {
-                return nil, err
-            }
-            result = append(result, item)
-        }
-        return result, rows.Err()
-    default:
-        return nil, fmt.Errorf("unknown operation: %s", op)
-    }
+retention := "30"
+if value, ok := settings.Get("retention_days"); ok {
+    retention = value
+}
+
+if err := settings.Set("last_refresh", time.Now().UTC().Format(time.RFC3339)); err != nil {
+    return err
 }
 ```
 
-Use a unique database filename and table prefix because the current host uses a
-shared persistent config root for all plugins.
+The host settings page stores values in the same `<plugin-name>.db` and
+`settings` table.
+
+## Store domain data separately
+
+For application-specific tables, use a separate database in the config root:
+
+```go
+root := sdk.ConfigDirectory()
+path := filepath.Join(root, "history-plugin-data.db")
+db, err := sql.Open("sqlite", path)
+if err != nil {
+    return err
+}
+
+_, err = db.Exec(`
+    CREATE TABLE IF NOT EXISTS history_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+`)
+```
+
+Use repeatable migrations and short transactions. The host can terminate a
+plugin process without calling the old `OnUnload` method.

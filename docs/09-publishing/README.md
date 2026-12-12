@@ -1,11 +1,10 @@
 # Publishing a plugin repository
 
-Kiosk Manager can load a repository manifest from a raw JSON URL, a GitHub
-repository URL, or a directory URL that contains `manifest.json`.
+Kiosk Manager's repository catalog still uses a separate repository
+`manifest.json`. The catalog points to a release archive; the archive contains
+the v2 plugin manifest documented in [Manifest reference](../03-manifest/README.md).
 
 ## Repository manifest
-
-Create `manifest.json` at the repository root:
 
 ```json
 {
@@ -15,7 +14,7 @@ Create `manifest.json` at the repository root:
     {
       "name": "example-plugin",
       "version": "1.0.0",
-      "description": "Example plugin with a UI and API.",
+      "description": "A Kiosk Manager v2 plugin.",
       "author": "Example Author",
       "downloadUrl": "https://github.com/example/example-plugins/releases/download/example-plugin-v1.0.0/plugin.tar.gz",
       "repositoryUrl": "https://github.com/example/example-plugins"
@@ -24,30 +23,30 @@ Create `manifest.json` at the repository root:
 }
 ```
 
-The store uses `name`, `version`, `description`, `author`, and `downloadUrl`.
-`repositoryUrl` is useful metadata and is stored with the installed plugin.
+The catalog's `name`, `version`, `description`, `author`, and `downloadUrl` are
+used by the Plugin Store. The downloaded archive is then validated using the
+typed plugin manifest.
 
 ## Repository URL resolution
 
-When a repository is added in Kiosk Manager:
+When a repository is added:
 
 - a URL ending in `.json` is fetched as-is;
-- a GitHub repository URL is converted to
-  `https://raw.githubusercontent.com/<owner>/<repo>/main/manifest.json`; and
+- a GitHub repository URL becomes the raw `main/manifest.json` URL; and
 - another URL gets `/manifest.json` appended.
 
-For predictable behavior, publish a raw URL ending in `manifest.json` or keep
-the repository manifest on the `main` branch.
+For predictable behavior, publish a raw URL ending in `manifest.json`.
 
 ## Release workflow
 
 For each plugin version:
 
-1. build the executable for the supported host architecture;
-2. create an archive with root `manifest.json`;
-3. upload it to a stable release URL;
-4. update the repository `manifest.json`; and
-5. test install, enable, UI, API, update, and uninstall behavior.
+1. validate the v2 plugin manifest;
+2. build the executable for the target Linux architecture;
+3. create an archive with root `manifest.json`;
+4. upload it to a stable release URL;
+5. update the repository catalog version and URL; and
+6. test handshake, API routes, UI, settings, events, update, and uninstall.
 
 The official plugin repository uses release URLs shaped like:
 
@@ -55,10 +54,5 @@ The official plugin repository uses release URLs shaped like:
 https://github.com/binarygeek119/Kiosk-Manager-Plugins/releases/download/<name>-v<version>/plugin.tar.gz
 ```
 
-## Versioning
-
-Use semantic versions (`MAJOR.MINOR.PATCH`). Kiosk Manager compares up to the
-first three numeric components and treats a differing non-semver value as an
-update. Increment the version whenever the archive or plugin contract changes.
-
-See the [repository sample](../../samples/04-repository/README.md).
+Use semantic versions in both manifests. The host compares up to the first
+three numeric components when checking updates.

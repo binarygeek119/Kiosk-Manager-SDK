@@ -1,76 +1,87 @@
 # Packaging and installation
 
 Kiosk Manager installs a gzip-compressed tar archive. The archive must contain
-the plugin manifest at its root.
+the v2 `manifest.json` at its root.
 
 ## Recommended package layout
 
 ```text
-example-plugin.tar.gz
+example-plugin-v1.0.0.tar.gz
 └── package root
     ├── manifest.json
-    ├── example-plugin       # executable, mode 0755
-    └── ui/
-        └── index.html
+    ├── plugin-binary
+    ├── sdk/                    # if the SDK is vendored
+    ├── ui/
+    │   └── index.html
+    └── public/
+        └── assets/
 ```
-
-Do not create an archive whose contents begin with
-`example-plugin/manifest.json`; that adds an extra directory level and will
-fail manifest loading.
 
 ## Build and archive
 
 ```bash
-go build -o example-plugin .
+go build -o plugin-binary .
 
 rm -rf package
-mkdir -p package/ui
-cp manifest.json example-plugin package/
-cp ui/index.html package/ui/
-chmod 0755 package/example-plugin
+mkdir -p package
+cp manifest.json plugin-binary package/
+cp -R sdk ui public package/
+chmod 0755 package/plugin-binary
 
 tar -czf example-plugin-v1.0.0.tar.gz -C package .
 tar -tzvf example-plugin-v1.0.0.tar.gz
 ```
 
-The package installer:
+The archive must not add an extra parent directory around `manifest.json`.
 
-1. downloads the archive;
-2. extracts it into a staging directory;
-3. reads root `manifest.json`;
-4. verifies `manifest.name` matches the requested store name;
-5. requires a `version` field;
-6. optionally runs `npm install --omit=dev` when `package.json` exists; and
-7. replaces the installed code while preserving the shared config root.
+## Entry point behavior
 
-## Executable and Node entry points
+The host:
 
-For a compiled plugin, `entry` should point to an executable file. The host
-attempts to run it directly and falls back to `node <entry>` if direct
-execution fails. A Go binary is the simplest portable process entry point for
-the current Linux host.
+1. uses `cmds.entry` when present;
+2. otherwise looks for `plugin-binary`;
+3. falls back to a binary named exactly like the plugin; and
+4. makes a best-effort `node <entry>` fallback when direct execution fails.
 
-## Manual installation
+Set `cmds.entry` explicitly when using a different executable or a Node entry
+script. The v2 manifest does not use the old top-level `entry` field.
 
-For development only, extract the package into:
+## Validation and installation
+
+Before replacing the installed plugin, the host validates:
+
+- root `manifest.json`;
+- manifest name matching the requested store name;
+- semver version;
+- valid port;
+- unique API operations and supported methods;
+- capability allowlist;
+- settings definitions; and
+- minimum Kiosk Manager version.
+
+If `package.json` exists, the host also makes a best-effort
+`npm install --omit=dev` in the staging directory.
+
+## SDK dependencies
+
+The current SDK imports:
 
 ```text
-/var/lib/kiosk-manager/plugins/<plugin-name>/
+github.com/gorilla/websocket
+modernc.org/sqlite
 ```
 
-The plugin still needs to be registered in Kiosk Manager's database before it
-appears as an enabled installed plugin. Prefer the Plugin Store or a repository
-manifest for normal distribution.
+Pin dependencies in the plugin's `go.mod`. Official examples use Go 1.23.
 
-## Checklist before release
+## Release checklist
 
 - [ ] `manifest.json` is at archive root.
-- [ ] `name` contains only supported characters.
-- [ ] `name` and archive/store identity match.
-- [ ] `version` was incremented.
-- [ ] `runtime` is `process`.
-- [ ] `entry` exists and is executable when it is a binary.
-- [ ] `port` is unique in the target installation.
-- [ ] UI calls `/plugins/<name>/proxy/api/...`.
-- [ ] persistent files use the config directory.
-- [ ] the archive does not contain secrets.
+- [ ] `name` uses only supported characters.
+- [ ] `version` is semver and was incremented.
+- [ ] `port` is valid and does not conflict with another plugin.
+- [ ] every `api.routes[].op` has a matching `Server.Handle` call.
+- [ ] `cmds.entry` points to a packaged executable, if customized.
+- [ ] static directories are declared in `files`.
+- [ ] settings are declared in `settings`.
+- [ ] the plugin handles the injected token.
+- [ ] no secrets are present in the archive.
